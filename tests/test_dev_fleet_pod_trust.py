@@ -145,3 +145,37 @@ async def test_the_start_pins_the_checkout_it_checked(fleet, monkeypatch):
     assert (await worktree_ops._pod_up("wt"))["ok"] is True
     assert pinned == [("wt", str(fleet["wt"]))]
     fleet["cli"].assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_baseline_write_keeps_a_first_enable_closed(fleet, monkeypatch):
+    """The empty record could not be written while Dev Fleet was off; an enable later
+    in the same process must still adopt no discovered checkout."""
+    from backend import pod_trust
+
+    def _full(data):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(pod_trust, "_BASELINE_PENDING", False)
+    with monkeypatch.context() as m:
+        m.setattr(pod_trust, "_write_store", _full)
+        pod_trust.mark_fresh_baseline()
+    _grant(fleet["home"])
+    await pod_trust.adopt_existing()
+
+    result = await worktree_ops._pod_up("wt")
+    assert result["ok"] is False and "not one you registered" in result["error"]
+
+
+@pytest.mark.asyncio
+async def test_a_windows_restart_is_refused_before_the_pod_is_taken_down(fleet, monkeypatch):
+    """Windows restarts by down then up; a refused up must not leave the home reclaimed."""
+    down = AsyncMock(return_value={"ok": True, "error": None})
+    monkeypatch.setattr(platform_compat, "IS_WINDOWS", True)
+    monkeypatch.setattr(worktree_ops, "_pod_down", down)
+
+    result = await worktree_ops._pod_restart("wt")
+
+    assert result["ok"] is False and "not one you registered" in result["error"]
+    down.assert_not_awaited()
+    fleet["cli"].assert_not_awaited()
