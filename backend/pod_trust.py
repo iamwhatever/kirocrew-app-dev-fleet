@@ -90,6 +90,12 @@ def _checkout_registered(main_repo: str, inferred: bool) -> bool:
     recorded = (_read_store() or {}).get("checkout")
     if isinstance(recorded, str) and recorded and _real(recorded) == real:
         return True
+    # Read the owner's setting again: discovery latches its first answer, so a
+    # dev_fleet.repo_path written after it (the refusal's own remedy) still shows the
+    # checkout as inferred until a restart.
+    configured = repository._configured_main_repo()
+    if configured and _real(repository._resolve_primary_checkout(configured)) == real:
+        return True
     own = _own_primary_checkout()
     return bool(own) and _real(own) == real
 

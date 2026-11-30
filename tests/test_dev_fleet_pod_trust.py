@@ -32,6 +32,7 @@ def fleet(tmp_path, monkeypatch):
     monkeypatch.setattr(repository, "_repo", lambda: str(main))
     monkeypatch.setattr(repository, "MAIN_REPO_INFERRED", True)
     monkeypatch.setattr(repository, "_own_source_checkout", lambda: None)
+    monkeypatch.setattr(repository, "_configured_main_repo", lambda: "")
     monkeypatch.setattr(
         repository, "_find_worktree", AsyncMock(return_value=({"path": str(wt)}, None))
     )
@@ -179,3 +180,14 @@ async def test_a_windows_restart_is_refused_before_the_pod_is_taken_down(fleet, 
     assert result["ok"] is False and "not one you registered" in result["error"]
     down.assert_not_awaited()
     fleet["cli"].assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_setting_repo_path_after_discovery_registers_it_without_a_restart(fleet, monkeypatch):
+    """Discovery latched the checkout as inferred; the refusal's remedy then names it
+    in dev_fleet.repo_path, and the next start must accept it."""
+    assert (await worktree_ops._pod_up("wt"))["ok"] is False
+    monkeypatch.setattr(repository, "_configured_main_repo", lambda: str(fleet["main"]))
+    monkeypatch.setattr(repository, "_resolve_primary_checkout", lambda path: path)
+
+    assert (await worktree_ops._pod_up("wt"))["ok"] is True
